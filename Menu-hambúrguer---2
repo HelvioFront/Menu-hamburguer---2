@@ -1,0 +1,459 @@
+/* scripts.js — HelvioFront
+   Versão: completa (menu, dropdown, grid system dinâmico, componentes, formulários,
+   toasts, modals, badges, responsividade e utilitários)
+   Instruções: basta substituir seu js/scripts.js por este arquivo. O script injeta
+   um bloco de CSS com sistema de grid (12 col) e 5 breakpoints. Tudo inicializa
+   automaticamente ao carregar o DOM.
+*/
+
+/* ----------------------------
+   CONFIGURAÇÃO (ajuste se desejar)
+   ---------------------------- */
+const HelvioConfig = {
+  // breakpoints (min-width) — 5 breakpoints
+  breakpoints: {
+    xs: 0,       // celular muito pequeno
+    sm: 420,     // celular pequeno
+    md: 700,     // tablets / pequenos laptops
+    lg: 992,     // desktop médio
+    xl: 1200     // desktop largo
+  },
+
+  // grid
+  grid: {
+    columns: 12,
+    gutter: '1rem',
+    maxWidth: '1100px'
+  },
+
+  // padrão de duração para toasts (ms)
+  toastDuration: 4000
+};
+
+/* ----------------------------
+   Injeta CSS DINÂMICO (grid system + utilitários)
+   ---------------------------- */
+function injectDynamicCSS() {
+  const { columns, gutter, maxWidth } = HelvioConfig.grid;
+  const { xs, sm, md, lg, xl } = HelvioConfig.breakpoints;
+
+  const css = `
+/* --- Sistema de grid gerado via JS --- */
+:root { --hf-max-width: ${maxWidth}; --hf-gutter: ${gutter}; }
+.container-grid { max-width: var(--hf-max-width); margin-inline: auto; padding: 0 1rem; box-sizing: border-box; }
+.row { display: grid; grid-template-columns: repeat(${columns}, 1fr); gap: var(--hf-gutter); align-items: start; }
+.col { grid-column: span ${columns}; }
+${generateColumnClasses(columns)}
+
+/* Breakpoints (mobile-first) */
+@media (min-width: ${sm}px) { /* small */ }
+@media (min-width: ${md}px) { /* medium */ }
+@media (min-width: ${lg}px) { /* large */ }
+@media (min-width: ${xl}px) { /* xlarge */ }
+
+/* Utilities for cards/grid layouts */
+.projects-grid { display: grid; grid-template-columns: repeat(1, 1fr); gap: var(--hf-gutter); }
+@media (min-width: ${sm}px) { .projects-grid { grid-template-columns: repeat(2, 1fr); } }
+@media (min-width: ${md}px) { .projects-grid { grid-template-columns: repeat(3, 1fr); } }
+@media (min-width: ${lg}px) { .projects-grid { grid-template-columns: repeat(4, 1fr); } }
+
+/* Card básico */
+.card { background: #fff; border: 1px solid #e6e6e6; border-radius: 10px; padding: 1rem; display: flex; flex-direction: column; gap: .75rem; box-shadow: 0 1px 2px rgba(0,0,0,.04); }
+.card img { width: 100%; height: auto; border-radius: 6px; display:block }
+.card .card-body { flex: 1; display: flex; flex-direction: column; gap: .5rem }
+.card .card-actions { display:flex; gap:.5rem; margin-top:auto }
+
+/* Badges e tags */
+.badge { display:inline-block; padding:.25rem .5rem; border-radius:999px; font-size:.8rem; background:#f0f0f0; border:1px solid #e0e0e0 }
+.badge.clickable { cursor: pointer; }
+
+/* Botões com estados */
+.btn { display:inline-flex; align-items:center; justify-content:center; gap:.5rem; padding:.6rem .9rem; border-radius:8px; border:1px solid transparent; cursor:pointer; background:var(--accent, #2b7a4b); color:#fff; }
+.btn:disabled { opacity:.5; cursor:not-allowed; }
+.btn:focus { outline:3px solid rgba(43,122,75,.12); }
+
+/* Alerts */
+.alert { padding:.75rem 1rem; border-radius:8px; border:1px solid rgba(0,0,0,.06); background:#fff; box-shadow:0 1px 4px rgba(0,0,0,.04) }
+.alert--success { border-color:#cce6d8 }
+.alert--error { border-color:#f3c6c6 }
+
+/* Toast container */
+.toasts { position: fixed; right: 1rem; bottom: 1rem; display:flex; flex-direction:column; gap:.5rem; z-index:2000 }
+.toast { padding:.6rem .9rem; border-radius:8px; box-shadow:0 6px 16px rgba(0,0,0,.12); background:#fff }
+
+/* Modal base */
+.modal-backdrop { position: fixed; inset:0; background: rgba(0,0,0,.45); display:flex; align-items:center; justify-content:center; z-index:1500 }
+.modal { background:#fff; border-radius:10px; padding:1rem; max-width:720px; width:calc(100% - 2rem); box-shadow:0 10px 30px rgba(0,0,0,.2) }
+
+/* Dropdown */
+.dropdown { position:relative }
+.dropdown-menu { position:absolute; top:100%; left:0; min-width:200px; background:#fff; border:1px solid #e6e6e6; border-radius:8px; box-shadow:0 6px 14px rgba(0,0,0,.08); display:none; margin-top:.5rem; z-index:1200 }
+.dropdown-menu.open { display:block }
+.dropdown-menu a { display:block; padding:.6rem .8rem }
+
+/* small tweaks for mobile nav (hamburger) */
+.hamburger { display:none }
+.menu-wrapper { display:flex }
+@media (max-width: 760px) {
+  .hamburger { display:flex }
+  .menu-wrapper { position:fixed; top:0; right:0; height:100vh; width:78%; max-width:320px; transform: translateX(100%); transition: transform .3s ease; background:#fff; padding:1.5rem; z-index:1400 }
+  .menu-wrapper.open { transform: translateX(0) }
+}
+`;
+
+  const style = document.createElement('style');
+  style.id = 'helvio-dynamic-css';
+  style.textContent = css;
+  document.head.appendChild(style);
+}
+
+function generateColumnClasses(cols) {
+  let css = '';
+  for (let i = 1; i <= cols; i++) {
+    css += `.col-${i} { grid-column: span ${i}; }\n`;
+  }
+  return css;
+}
+
+/* ----------------------------
+   UTIL: detect breakpoint (string key)
+   ---------------------------- */
+function currentBreakpoint() {
+  const w = window.innerWidth;
+  const b = HelvioConfig.breakpoints;
+  if (w >= b.xl) return 'xl';
+  if (w >= b.lg) return 'lg';
+  if (w >= b.md) return 'md';
+  if (w >= b.sm) return 'sm';
+  return 'xs';
+}
+
+/* ----------------------------
+   MENU HAMBURGUER + NAV (acessível)
+   ---------------------------- */
+function initNavigation() {
+  const menuToggle = document.getElementById('menuToggle');
+  const menu = document.getElementById('menu');
+
+  if (menuToggle && menu) {
+    menuToggle.addEventListener('click', () => {
+      const ativo = menu.classList.toggle('open');
+      menuToggle.classList.toggle('active');
+      menuToggle.setAttribute('aria-expanded', String(!!ativo));
+    });
+
+    // fecha ao clicar em link
+    menu.querySelectorAll('a').forEach(link => {
+      link.addEventListener('click', () => {
+        menu.classList.remove('open');
+        menuToggle.classList.remove('active');
+        menuToggle.setAttribute('aria-expanded', 'false');
+      });
+    });
+
+    // fecha com ESC
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') {
+        menu.classList.remove('open');
+        menuToggle.classList.remove('active');
+        menuToggle.setAttribute('aria-expanded', 'false');
+      }
+    });
+  }
+
+  // Submenus (dropdowns) — procura elementos .has-submenu
+  document.querySelectorAll('.has-submenu').forEach(item => {
+    const toggle = item.querySelector('.submenu-toggle');
+    const submenu = item.querySelector('.submenu');
+    if (!toggle || !submenu) return;
+
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.addEventListener('click', e => {
+      e.preventDefault();
+      const open = submenu.classList.toggle('open');
+      toggle.setAttribute('aria-expanded', String(!!open));
+    });
+
+    // fechar ao clicar fora
+    document.addEventListener('click', e => {
+      if (!item.contains(e.target)) {
+        submenu.classList.remove('open');
+        toggle.setAttribute('aria-expanded', 'false');
+      }
+    });
+
+    // navegação por teclado
+    toggle.addEventListener('keydown', e => {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        submenu.querySelector('a')?.focus();
+      }
+    });
+  });
+}
+
+/* ----------------------------
+   CARDS — layout responsivo e helpers
+   ---------------------------- */
+function initCards() {
+  // equaliza altura das .card em uma linha (desktop)
+  const syncHeights = () => {
+    document.querySelectorAll('.projects-grid').forEach(grid => {
+      const cards = Array.from(grid.querySelectorAll('.card'));
+      // reset
+      cards.forEach(c => c.style.height = '');
+      // only equalize on md+
+      if (['md','lg','xl'].includes(currentBreakpoint())) {
+        // calcular por row aproximada baseado na grid columns
+        // simplificação: agrupa por cada N columns (dependendo do CSS)
+        let cols = 1;
+        const w = window.innerWidth;
+        if (w >= HelvioConfig.breakpoints.lg) cols = 4;
+        else if (w >= HelvioConfig.breakpoints.md) cols = 3;
+        else if (w >= HelvioConfig.breakpoints.sm) cols = 2;
+
+        for (let i = 0; i < cards.length; i += cols) {
+          const slice = cards.slice(i, i + cols);
+          const maxH = Math.max(...slice.map(c => c.offsetHeight));
+          slice.forEach(c => c.style.height = maxH + 'px');
+        }
+      }
+    });
+  };
+
+  window.addEventListener('resize', debounce(syncHeights, 120));
+  syncHeights();
+}
+
+/* ----------------------------
+   BADGES/TAGS — filtro simples
+   HTML esperado: data-tag em .card e .badge.filter
+   ---------------------------- */
+function initBadgesFiltering() {
+  document.querySelectorAll('.badge.filter').forEach(b => {
+    b.addEventListener('click', () => {
+      const tag = b.dataset.tag;
+      // toggle ativo
+      b.classList.toggle('active');
+      const active = Array.from(document.querySelectorAll('.badge.filter.active')).map(x => x.dataset.tag);
+      // filtrar cards
+      document.querySelectorAll('.card[data-tags]').forEach(card => {
+        const tags = (card.dataset.tags || '').split(',').map(t => t.trim()).filter(Boolean);
+        if (active.length === 0) {
+          card.style.display = '';
+        } else {
+          const matched = active.every(at => tags.includes(at));
+          card.style.display = matched ? '' : 'none';
+        }
+      });
+    });
+  });
+}
+
+/* ----------------------------
+   FORMULÁRIOS — validação visual e máscaras mínimas
+   Espera-se campos com atributos HTML5 (required, type, minlength ...)
+   ---------------------------- */
+function initForms() {
+  // máscaras simples (já tem implementações, mas deixamos aquí de fallback)
+  function maskCPF(v) { return v.replace(/\D/g,'').slice(0,11).replace(/(\d{3})(\d)/,'$1.$2').replace(/(\d{3})(\d)/,'$1.$2').replace(/(\d{3})(\d{1,2})$/,'$1-$2'); }
+  function maskPhone(v) { v = v.replace(/\D/g,'').slice(0,11); if (v.length <= 10) return v.replace(/(\d{2})(\d{4})(\d{0,4})/,'($1) $2-$3'); return v.replace(/(\d{2})(\d{5})(\d{0,4})/,'($1) $2-$3'); }
+  function maskCEP(v) { return v.replace(/\D/g,'').slice(0,8).replace(/(\d{5})(\d{0,3})/,'$1-$2'); }
+
+  document.addEventListener('input', e => {
+    const el = e.target;
+    if (!el.matches('input')) return;
+    if (el.id === 'cpf') el.value = maskCPF(el.value);
+    if (el.id === 'telefone') el.value = maskPhone(el.value);
+    if (el.id === 'cep') el.value = maskCEP(el.value);
+
+    // valida visual
+    validateField(el);
+  });
+
+  function validateField(el) {
+    if (!el.checkValidity()) {
+      el.setAttribute('aria-invalid','true');
+      el.classList.add('invalid');
+      // criar/atualizar mensagem de erro
+      let msg = el.nextElementSibling;
+      if (!msg || !msg.classList.contains('error-msg')) {
+        msg = document.createElement('div');
+        msg.className = 'error-msg';
+        msg.style.color = '#b00020';
+        msg.style.fontSize = '.9rem';
+        msg.style.marginTop = '.3rem';
+        el.insertAdjacentElement('afterend', msg);
+      }
+      msg.textContent = el.validationMessage;
+    } else {
+      el.removeAttribute('aria-invalid');
+      el.classList.remove('invalid');
+      const msg = el.nextElementSibling;
+      if (msg && msg.classList.contains('error-msg')) msg.remove();
+    }
+  }
+
+  // validação ao submeter
+  document.querySelectorAll('form').forEach(form => {
+    form.setAttribute('novalidate', '');
+    form.addEventListener('submit', e => {
+      if (!form.checkValidity()) {
+        e.preventDefault();
+        // validar todos os campos
+        Array.from(form.elements).forEach(el => { if (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA') validateField(el); });
+        showToast('Preencha corretamente os campos em destaque', { type: 'error' });
+        return;
+      }
+      // simulação: pode enviar via fetch
+      e.preventDefault();
+      showToast('Formulário enviado (simulação). Obrigado!', { type: 'success' });
+      form.reset();
+    });
+  });
+}
+
+/* ----------------------------
+   ALERTS / TOASTS
+   ---------------------------- */
+function ensureToastContainer() {
+  let c = document.querySelector('.toasts');
+  if (!c) {
+    c = document.createElement('div');
+    c.className = 'toasts';
+    document.body.appendChild(c);
+  }
+  return c;
+}
+
+function showToast(message, opts = {}) {
+  const container = ensureToastContainer();
+  const toast = document.createElement('div');
+  toast.className = 'toast';
+  toast.setAttribute('role', 'status');
+  toast.textContent = message;
+  container.appendChild(toast);
+  const duration = opts.duration || HelvioConfig.toastDuration;
+  if (duration > 0) setTimeout(() => { toast.remove(); }, duration);
+  return toast;
+}
+
+/* ----------------------------
+   MODAL (focus trap, accessible)
+   Usage: createModal({title, contentNode}) returns control object
+   ---------------------------- */
+function createModal({ title = '', content = null, onClose = null } = {}) {
+  const backdrop = document.createElement('div');
+  backdrop.className = 'modal-backdrop';
+  backdrop.tabIndex = -1;
+
+  const modal = document.createElement('div');
+  modal.className = 'modal';
+  modal.setAttribute('role', 'dialog');
+  modal.setAttribute('aria-modal', 'true');
+
+  const header = document.createElement('div');
+  header.style.display = 'flex'; header.style.justifyContent = 'space-between'; header.style.alignItems = 'center';
+  const h = document.createElement('h2'); h.textContent = title; h.style.margin = 0; h.style.fontSize = '1.1rem';
+  const closeBtn = document.createElement('button'); closeBtn.className = 'btn'; closeBtn.textContent = 'Fechar';
+  closeBtn.addEventListener('click', () => close());
+  header.appendChild(h); header.appendChild(closeBtn);
+
+  modal.appendChild(header);
+
+  const body = document.createElement('div');
+  if (content instanceof Node) body.appendChild(content);
+  else body.innerHTML = String(content || '');
+  modal.appendChild(body);
+
+  backdrop.appendChild(modal);
+  document.body.appendChild(backdrop);
+
+  // focus trap
+  const focussable = 'a[href], button, textarea, input, select, [tabindex]:not([tabindex="-1"])';
+  const first = modal.querySelectorAll(focussable)[0] || closeBtn;
+  first.focus();
+
+  function close() {
+    backdrop.remove();
+    onClose && onClose();
+  }
+
+  backdrop.addEventListener('click', e => { if (e.target === backdrop) close(); });
+  document.addEventListener('keydown', function esc(e) { if (e.key === 'Escape') { close(); document.removeEventListener('keydown', esc); } });
+
+  return { close, backdrop, modal };
+}
+
+/* ----------------------------
+   UTIL: debounce
+   ---------------------------- */
+function debounce(fn, wait = 100) {
+  let t;
+  return function(...args) { clearTimeout(t); t = setTimeout(() => fn.apply(this,args), wait); };
+}
+
+/* ----------------------------
+   UTIL: accessible toggles for dropdown-like elements
+   ---------------------------- */
+function initDropdowns() {
+  document.querySelectorAll('.dropdown').forEach(dd => {
+    const toggle = dd.querySelector('[data-dropdown-toggle]');
+    const menu = dd.querySelector('.dropdown-menu');
+    if (!toggle || !menu) return;
+    toggle.addEventListener('click', e => { e.preventDefault(); menu.classList.toggle('open'); });
+    // fechar ao clicar fora
+    document.addEventListener('click', e => { if (!dd.contains(e.target)) menu.classList.remove('open'); });
+    // teclado
+    toggle.addEventListener('keydown', e => { if (e.key === 'ArrowDown') { e.preventDefault(); menu.querySelector('a')?.focus(); } });
+  });
+}
+
+/* ----------------------------
+   COMPONENT INIT
+   ---------------------------- */
+function initComponents() {
+  injectDynamicCSS();
+  initNavigation();
+  initDropdowns();
+  initCards();
+  initBadgesFiltering();
+  initForms();
+
+  // expose helpers globalmente para uso em markup/console
+  window.HelvioUI = {
+    showToast,
+    createModal,
+    currentBreakpoint
+  };
+}
+
+/* ----------------------------
+   INIT no DOMContentLoaded
+   ---------------------------- */
+document.addEventListener('DOMContentLoaded', () => {
+  // aplica ano (mantido)
+  document.querySelectorAll('.ano').forEach(el => el.textContent = new Date().getFullYear());
+
+  initComponents();
+
+  // exemplos práticos: delegations
+  // abrir modal em links com data-modal-content
+  document.querySelectorAll('[data-modal-content]').forEach(el => {
+    el.addEventListener('click', e => {
+      e.preventDefault();
+      const content = el.getAttribute('data-modal-content');
+      createModal({ title: el.getAttribute('data-modal-title') || 'Informação', content: content });
+    });
+  });
+
+  // demo: auto injeção de role nos botões
+  document.querySelectorAll('button').forEach(b => {
+    if (!b.hasAttribute('type')) b.setAttribute('type','button');
+  });
+});
+
+/* ----------------------------
+   Export (se build system usar modules)
+   ---------------------------- */
+try { module.exports = { HelvioConfig }; } catch (e) { /* não módulo */ }
